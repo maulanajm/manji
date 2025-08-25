@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Pixel Dash</title>
+  <style>
+    :root{
+      --bg-0:#0b1021; --bg-1:#121b3b; --sky:#1b2a52;
+      --accent:#6cf3ff; --accent-2:#ffe66c; --accent-3:#ff6c9c;
+      --ui:#0e1530cc; --ui-border:#6cf3ff66; --text:#eaf2ff; --muted:#99a7c7;
+      --good:#75f06e; --warn:#ffc857;
+    }
+    html,body{height:100%}
+    body{
+      margin:0; background: linear-gradient(180deg,var(--bg-0),var(--bg-1));
+      color:var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      display:flex; align-items:center; justify-content:center;
+    }
+    .wrap{
+      width:100vw; height:100vh; display:grid; place-items:center;
+    }
+    .stage{
+      position:relative; max-width:96vw; max-height:94vh; aspect-ratio:16/9;
+      outline:1px solid #ffffff0f; box-shadow:0 0 0 2px #ffffff08 inset, 0 10px 40px #00000066;
+      border-radius:10px; overflow:hidden; background: radial-gradient(120% 140% at 50% 0%, var(--sky), var(--bg-1) 60%, var(--bg-0));
+    }
+    canvas{
+      width:100%; height:100%;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+      display:block; background:transparent;
+    }
+    /* HUD */
+    .hud{
+      position:absolute; top:10px; left:10px; right:10px; display:flex; align-items:center; gap:10px;
+      padding:8px 10px; background:var(--ui); border:1px solid var(--ui-border); border-radius:8px; backdrop-filter: blur(6px);
+    }
+    .hud .spacer{flex:1}
+    .hud .pill{
+      padding:6px 10px; border-radius:6px; background:#ffffff10; border:1px solid #ffffff20;
+      font-weight:700; letter-spacing:.5px
+    }
+    .btn{
+      appearance:none; border:none; padding:8px 12px; border-radius:8px; font-weight:800; letter-spacing:.6px;
+      color:var(--bg-0); background:linear-gradient(180deg,var(--accent),#4edbe8);
+      cursor:pointer; transition:.15s transform ease, .15s filter ease; box-shadow: 0 2px 0 #30b6c2;
+    }
+    .btn:active{ transform: translateY(1px); filter:brightness(.95) }
+    .btn.secondary{
+      color:var(--text); background:#ffffff10; box-shadow:none; border:1px solid #ffffff22;
+    }
+    /* Panels */
+    .panel{
+      position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+    }
+    .card{
+      pointer-events:auto; min-width: min(560px, 90%); text-align:center;
+      padding:20px; background:var(--ui); border:1px solid var(--ui-border); border-radius:12px;
+      box-shadow: 0 12px 60px #00000066;
+    }
+    h1{ margin:0 0 6px 0; font-size:28px; letter-spacing:1px }
+    .sub{ color:var(--muted); margin-bottom:16px }
+    .row{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap }
+    .kbd{
+      display:inline-block; padding:6px 10px; border-radius:6px; border:1px solid #ffffff22; background:#ffffff0f; margin:2px 4px; font-weight:700;
+    }
+    .hidden{ display:none }
+    /* Mobile hint */
+    @media (max-width:768px){
+      .hud{ font-size:14px }
+      .btn{ padding:10px 14px }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="stage" id="stage">
+      <canvas id="game" width="256" height="144" aria-label="Pixel Dash"></canvas>
+
+      <div class="hud">
+        <div class="pill">Score: <span id="score">0</span></div>
+        <div class="pill">Hi: <span id="hiscore">0</span></div>
+        <div class="spacer"></div>
+        <button id="pauseBtn" class="btn secondary" title="P untuk pause">Pause ▌▌</button>
+      </div>
+
+      <div class="panel" id="menuPanel">
+        <div class="card">
+          <h1>PIXEL DASH</h1>
+          <div class="sub">Lompat, hindari rintangan, pecahkan rekor.</div>
+          <div style="margin:10px 0 16px;">
+            <span class="kbd">Spasi/W/↑</span> lompat • <span class="kbd">P</span> jeda • <span class="kbd">Klik/Tap</span> lompat
+          </div>
+          <div class="row">
+            <button id="playBtn" class="btn">Mainkan ▶</button>
+            <button id="howBtn" class="btn secondary">Kontrol</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel hidden" id="overPanel">
+        <div class="card">
+          <h1>Kalah 😅</h1>
+          <div class="sub">Score: <b id="finalScore">0</b> • Hi: <b id="finalHi">0</b></div>
+          <div class="row" style="margin-top:6px;">
+            <button id="retryBtn" class="btn">Main lagi ↻</button>
+            <button id="menuBtn" class="btn secondary">Menu</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha: true });
+  ctx.imageSmoothingEnabled = false;
+
+  const UI = {
+    score: document.getElementById('score'),
+    hiscore: document.getElementById('hiscore'),
+    pauseBtn: document.getElementById('pauseBtn'),
+    menuPanel: document.getElementById('menuPanel'),
+    overPanel: document.getElementById('overPanel'),
+    playBtn: document.getElementById('playBtn'),
+    howBtn: document.getElementById('howBtn'),
+    retryBtn: document.getElementById('retryBtn'),
+    menuBtn: document.getElementById('menuBtn'),
+    finalScore: document.getElementById('finalScore'),
+    finalHi: document.getElementById('finalHi'),
+    stage: document.getElementById('stage'),
+  };
+
+  // Virtual resolution for crisp pixels
+  const VW = 256, VH = 144;
+  let gameState = 'menu'; // menu | playing | paused | over
+  let rng = mulberry32(Date.now() % 2**31);
+
+  // World
+  const GROUND_Y = VH - 24;
+  let t = 0, dt = 0, last = performance.now();
+  let speed = 1.2; // world scroll speed
+  let score = 0, hiscore = Number(localStorage.getItem('pixel_dash_hi')||0);
+  UI.hiscore.textContent = hiscore;
+
+  // Player
+  const player = {
+    x: 32, y: GROUND_Y-16, vx:0, vy:0, w:12, h:16, onGround:true,
+    jump: function(){
+      if(this.onGround){
+        this.vy = -3.7;
+        this.onGround = false;
+        spawnDust(this.x+this.w/2, this.y+this.h, 6, '#6cf3ff');
+      }
+    }
+  };
+
+  // Obstacles
+  let obs = [];
+  let spawnTimer = 0;
+
+  // Particles
+  let particles = [];
+
+  // Input
+  let keys = {};
+  window.addEventListener('keydown', (e)=>{
+    if(['Space','KeyW','ArrowUp','KeyP'].includes(e.code)) e.preventDefault();
+    if(e.code === 'KeyP') togglePause();
+    if(['Space','KeyW','ArrowUp'].includes(e.code)) {
+      if(gameState==='menu'){ startGame(); return; }
+      if(gameState==='over'){ restart(); return; }
+      if(gameState==='paused') return;
+      player.jump();
+    }
+    keys[e.code]=true;
+  });
+  window.addEventListener('keyup', (e)=>{ keys[e.code]=false });
+
+  // Mouse/Touch
+  UI.stage.addEventListener('pointerdown', ()=>{
+    if(gameState==='menu'){ startGame(); return; }
+    if(gameState==='over'){ restart(); return; }
+    if(gameState==='paused') return;
+    player.jump();
+  });
+  UI.pauseBtn.addEventListener('click', togglePause);
+  UI.playBtn.addEventListener('click', startGame);
+  UI.retryBtn.addEventListener('click', restart);
+  UI.menuBtn.addEventListener('click', ()=>setState('menu'));
+  UI.howBtn.addEventListener('click', ()=>{
+    alert('Kontrol:\n- Spasi / W / ↑ / Tap: Lompat\n- P / Tombol Pause: Jeda');
+  });
+
+  function setState(s){
+    gameState = s;
+    UI.menuPanel.classList.toggle('hidden', s!=='menu');
+    UI.overPanel.classList.toggle('hidden', s!=='over');
+  }
+
+  function startGame(){
+    resetWorld();
+    setState('playing');
+  }
+  function restart(){
+    resetWorld();
+    setState('playing');
+  }
+  function togglePause(){
+    if(gameState==='playing') gameState='paused';
+    else if(gameState==='paused') gameState='playing';
+  }
+
+  function resetWorld(){
+    t=0; score=0; speed=1.2; obs.length=0; particles.length=0; spawnTimer=0; rng = mulberry32(Date.now()%2**31);
+    player.x=32; player.y=GROUND_Y-16; player.vx=0; player.vy=0; player.onGround=true;
+  }
+
+  // Main loop
+  function loop(now){
+    requestAnimationFrame(loop);
+    dt = Math.min((now - last)/1000, 0.050);
+    last = now;
+
+    // Render
+    drawBackground();
+    if(gameState==='menu'){
+      drawGround(); drawPlayerIdle(); drawParticles(dt); // subtle idle
+      return;
+    }
+    if(gameState==='paused'){
+      // render paused frame (no updates)
+      drawGround(); drawObstacles(); drawPlayer(); drawParticles(0);
+      return;
+    }
+    if(gameState==='over'){
+      drawGround(); drawObstacles(); drawPlayer(); drawParticles(dt);
+      return;
+    }
+
+    // Update world
+    t += dt;
+    speed += dt*0.03; // difficulty ramp
+    // Gravity
+    player.vy += 9.81 * 0.22 * dt; // tuned gravity
+    player.y += player.vy;
+
+    // Ground collision
+    if(player.y + player.h >= GROUND_Y){
+      player.y = GROUND_Y - player.h;
+      if(!player.onGround){
+        spawnDust(player.x+player.w/2, player.y+player.h, 8, '#ffe66c');
+      }
+      player.onGround = true; player.vy = 0;
+    }
+
+    // Spawn obstacles
+    spawnTimer -= dt;
+    if(spawnTimer<=0){
+      const gap = clamp(0.85 - speed*0.03, 0.45, 0.85);
+      spawnObstacle();
+      spawnTimer = gap + rng()*0.35;
+    }
+
+    // Move obstacles
+    for(let i=obs.length-1;i>=0;i--){
+      const o = obs[i];
+      o.x -= speed*60*dt*0.5;
+      if(o.x + o.w < -10) obs.splice(i,1);
+    }
+
+    // Collision
+    for(const o of obs){
+      if(aabb(player, o)){
+        // Game over
+        spawnShock(player.x+player.w/2, player.y+player.h/2);
+        setState('over');
+        hiscore = Math.max(hiscore, Math.floor(score));
+        localStorage.setItem('pixel_dash_hi', String(hiscore));
+        UI.finalScore.textContent = Math.floor(score);
+        UI.finalHi.textContent = hiscore;
+        UI.hiscore.textContent = hiscore;
+      }
+    }
+
+    // Score
+    score += dt * (10 + speed*6);
+    UI.score.textContent = Math.floor(score);
+
+    // Particles update
+    drawBackground();
+    drawGround();
+    drawObstacles();
+    drawPlayer();
+    drawParticles(dt);
+  }
+  requestAnimationFrame(loop);
+
+  // Drawing
+  function drawBackground(){
+    // Clear
+    ctx.clearRect(0,0,VW,VH);
+
+    // Sky gradient bands
+    band(0, VH, '#0b1021', '#121b3b');
+    // Parallax hills
+    parallaxHills(8, 0.2, '#132041');
+    parallaxHills(16, 0.35, '#0f1a36');
+    // Stars dots
+    starfield(35);
+    // Clouds blocks
+    clouds(6);
+  }
+
+  function band(y, h, c1, c2){
+    const g = ctx.createLinearGradient(0,y,0,y+h);
+    g.addColorStop(0, c1); g.addColorStop(1, c2);
+    ctx.fillStyle = g; ctx.fillRect(0,y,VW,h);
+  }
+  function parallaxHills(h, par, col){
+    ctx.fillStyle = col;
+    const base = GROUND_Y - 28;
+    const off = (t*20*par) % (VW*2);
+    for(let k=-2;k<3;k++){
+      const x0 = Math.floor(k*VW*2 - off);
+      hill(x0, base, 120, h);
+    }
+  }
+  function hill(x, y, w, h){
+    ctx.fillRect(x, y-h, w, h);
+    ctx.fillRect(x+Math.floor(w*0.6), y-Math.floor(h*1.5), Math.floor(w*0.7), Math.floor(h*1.5));
+  }
+  function starfield(n){
+    ctx.fillStyle = '#ffffff20';
+    for(let i=0;i<n;i++){
+      const x = ((i*53) + Math.floor(t*15)) % VW;
+      const y = (i*29)% (GROUND_Y-36);
+      if((i&3)===0) ctx.fillRect(x, y, 1,1);
+    }
+  }
+  function clouds(n){
+    ctx.fillStyle = '#89d1ff16';
+    for(let i=0;i<n;i++){
+      const x = (i*43 + Math.floor(t*10)) % VW;
+      const y = 12 + (i*7)%40;
+      blockCloud(x,y, 18);
+    }
+  }
+  function blockCloud(x,y,s){
+    ctx.fillRect(x,y,s,6); ctx.fillRect(x+4,y-3,s-10,6); ctx.fillRect(x+8,y+4,s-12,4);
+  }
+
+  function drawGround(){
+    // Dirt band
+    ctx.fillStyle = '#0b142d';
+    ctx.fillRect(0,GROUND_Y,VW,VH-GROUND_Y);
+    // Track line
+    ctx.fillStyle = '#2a3a6a';
+    ctx.fillRect(0,GROUND_Y-1,VW,1);
+    // Dashes
+    ctx.fillStyle = '#20315c';
+    const off = Math.floor((t*60) % 8);
+    for(let x=-off;x<VW;x+=8) ctx.fillRect(x,GROUND_Y+4,4,1);
+  }
+
+  function drawPlayer(){
+    // Body
+    const x = Math.floor(player.x), y = Math.floor(player.y);
+    // Shadow
+    ctx.fillStyle = '#00000055';
+    const sh = clamp(1 + (GROUND_Y - (player.y+player.h))*0.05, 1, 4);
+    ctx.fillRect(x-1, GROUND_Y, player.w+2, sh);
+
+    // Character (simple 2-color)
+    ctx.fillStyle = '#6cf3ff';
+    ctx.fillRect(x, y, player.w, player.h);
+    ctx.fillStyle = '#0b1021';
+    // Eye
+    ctx.fillRect(x+player.w-4, y+4, 2,2);
+    // Feet step
+    const step = Math.abs(Math.sin(t*12))*2|0;
+    ctx.fillRect(x+2, y+player.h-2, 3,2);
+    ctx.fillRect(x+player.w-5, y+player.h-2-step, 3,2);
+  }
+  function drawPlayerIdle(){
+    // gentle bob
+    const idleY = Math.floor(player.y + Math.sin(t*2)*1);
+    ctx.fillStyle = '#6cf3ff';
+    ctx.fillRect(player.x, idleY, player.w, player.h);
+    ctx.fillStyle = '#0b1021';
+    ctx.fillRect(player.x+player.w-4, idleY+4, 2,2);
+  }
+
+  function drawObstacles(){
+    ctx.fillStyle = '#ff6c9c';
+    for(const o of obs){
+      cactus(o.x|0, o.y|0, o.w|0, o.h|0);
+    }
+  }
+  function cactus(x,y,w,h){
+    ctx.fillRect(x,y,w,h);
+    // arms
+    ctx.fillRect(x-3,y+4,3,8); ctx.fillRect(x+w,y+6,3,10);
+  }
+
+  function drawParticles(dt){
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i];
+      p.life -= dt;
+      if(p.life<=0){ particles.splice(i,1); continue; }
+      p.x += p.vx * (dt*60/60);
+      p.y += p.vy * (dt*60/60);
+      p.vy += p.g * dt;
+      ctx.fillStyle = p.c;
+      ctx.fillRect(p.x|0, p.y|0, 2,2);
+    }
+  }
+  function spawnDust(x,y,count,col){
+    for(let i=0;i<count;i++){
+      particles.push({ x:x-2+rng()*4, y:y-2+rng()*4, vx:(rng()-.5)*20, vy:-rng()*16, g:10, c:col, life:.3+.3*rng() });
+    }
+  }
+  function spawnShock(x,y){
+    for(let i=0;i<20;i++){
+      const a = rng()*Math.PI*2; const v = 30 + rng()*30;
+      particles.push({ x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, g:20, c:'#ff6c9c', life:.4+.4*rng() });
+    }
+  }
+
+  function spawnObstacle(){
+    const h = 12 + (rng()*16|0);
+    const w = 8 + (rng()*8|0);
+    obs.push({ x: VW+8, y: GROUND_Y - h, w, h });
+  }
+
+  // Utils
+  function aabb(a,b){
+    return (a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y);
+  }
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+  function mulberry32(seed){
+    return function(){
+      let t = seed += 0x6D2B79F5;
+      t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    }
+  }
+
+})();
+</script>
+</body>
+</html>
